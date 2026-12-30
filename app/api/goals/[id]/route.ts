@@ -28,7 +28,8 @@ export async function PATCH(
     },
   })
 
-  revalidateTag(`goals-${session.user.id}`, "max")
+  revalidateTag(`goals-${session.user.id}`, { expire: 0 })
+  revalidateTag(`tasks-${session.user.id}`, { expire: 0 }) // tasks embed their goal
   return NextResponse.json({ ok: true })
 }
 
@@ -42,6 +43,7 @@ export async function DELETE(
   const { id } = await params
   await db.goal.deleteMany({ where: { id, userId: session.user.id } })
 
-  revalidateTag(`goals-${session.user.id}`, "max")
+  revalidateTag(`goals-${session.user.id}`, { expire: 0 })
+  revalidateTag(`tasks-${session.user.id}`, { expire: 0 }) // tasks embed their goal
   return NextResponse.json({ ok: true })
 }

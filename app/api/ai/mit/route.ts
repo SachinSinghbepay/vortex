@@ -1,26 +1,27 @@
 import { NextResponse } from "next/server"
+import { cookies } from "next/headers"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { db } from "@/lib/db"
+import { getOpenTasks } from "@/lib/queries"
+import { dateStrInTz } from "@/lib/task-status"
 import { getGeminiModel } from "@/lib/gemini"
 
 export async function GET() {
   const session = await getServerSession(authOptions)
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
 
-  const [goals, tasks] = await Promise.all([
+  const tz = (await cookies()).get("tz")?.value
+
+  const [goals, openTasks] = await Promise.all([
     db.goal.findMany({
       where: { userId: session.user.id, status: "ACTIVE" },
       select: { title: true, progress: true, deadline: true, priority: true },
       take: 10,
     }),
-    db.task.findMany({
-      where: { userId: session.user.id, completed: false },
-      select: { title: true, priority: true, dueDate: true, category: true },
-      orderBy: { createdAt: "desc" },
-      take: 15,
-    }),
+    getOpenTasks(session.user.id, dateStrInTz(new Date(), tz), { tz }),
   ])
+  const tasks = openTasks.slice(0, 15)
 
   if (goals.length === 0 && tasks.length === 0) {
     return NextResponse.json({

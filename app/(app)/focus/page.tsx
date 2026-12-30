@@ -1,14 +1,17 @@
 import { getServerSession } from "next-auth"
+import { cookies } from "next/headers"
 import { authOptions } from "@/lib/auth"
 import { getActiveTasks, getFocusLogs } from "@/lib/queries"
+import { dateStrInTz } from "@/lib/task-status"
 import { FocusClient } from "@/components/focus/focus-client"
 
 export default async function FocusPage() {
   const session = await getServerSession(authOptions)
   const userId = session!.user.id
+  const tz = (await cookies()).get("tz")?.value
 
   const [tasks, logs] = await Promise.all([
-    getActiveTasks(userId),
+    getActiveTasks(userId, dateStrInTz(new Date(), tz), tz),
     getFocusLogs(userId),
   ])
 

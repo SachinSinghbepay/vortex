@@ -40,6 +40,6 @@ export async function POST(req: Request) {
     include: { goal: { select: { id: true, title: true } } },
   })
 
-  revalidateTag(`tasks-${session.user.id}`, "max")
+  revalidateTag(`tasks-${session.user.id}`, { expire: 0 })
   return NextResponse.json(task, { status: 201 })
 }

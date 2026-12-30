@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
+import { getOpenTasks } from "@/lib/queries"
+import { dateStrInTz } from "@/lib/task-status"
 import { resend, FROM_EMAIL } from "@/lib/resend"
 import { getDailyQuote } from "@/lib/quotes"
 import { morningBriefHtml, progressReportHtml } from "@/lib/email-templates"
@@ -47,10 +49,8 @@ export async function GET(req: Request) {
 
       const [pendingTasks, activeGoals, focusLogs, completedTasksForStreak, focusLogsForStreak] =
         await Promise.all([
-          db.task.findMany({
-            where: { userId: user.id, completed: false },
+          getOpenTasks(user.id, dateStrInTz(today), {
             orderBy: [{ priority: "desc" }, { dueDate: "asc" }],
-            take: 1,
           }),
           db.goal.findMany({
             where: { userId: user.id, status: "ACTIVE" },

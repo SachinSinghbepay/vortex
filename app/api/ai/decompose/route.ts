@@ -91,7 +91,7 @@ Rules:
       })
     }
 
-    revalidateTag(`goals-${session.user.id}`, "max")
+    revalidateTag(`goals-${session.user.id}`, { expire: 0 })
     return NextResponse.json(plan)
   } catch (err) {
     console.error("Gemini decompose error:", err)

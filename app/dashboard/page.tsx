@@ -6,6 +6,8 @@ import { db } from "@/lib/db"
 import { DashboardClient } from "@/components/dashboard/dashboard-client"
 import { getUserStreak } from "@/lib/streak"
 import { getDailyQuote } from "@/lib/quotes"
+import { getOpenTasks } from "@/lib/queries"
+import { daysNeglected, isSkippedOn } from "@/lib/task-status"
 import { cookies } from "next/headers"
 
 type TaskRow = {
@@ -42,9 +44,7 @@ function isActiveToday(task: TaskRow, todayStr: string): boolean {
     if ((JSON.parse(task.completedSections) as string[]).includes(todayStr)) return false
   } catch { /* empty */ }
 
-  try {
-    if ((JSON.parse(task.skippedDates) as string[]).includes(todayStr)) return false
-  } catch { /* empty */ }
+  if (isSkippedOn(task.skippedDates, todayStr)) return false
 
   if (task.recurrence === "DAILY") return true
 
@@ -78,8 +78,6 @@ export default async function DashboardPage() {
     ? (() => { try { return new Date().toLocaleDateString("en-CA", { timeZone: tz }) } catch { return toLocalDateStr(new Date()) } })()
     : toLocalDateStr(new Date())
   const today = new Date(todayStr + "T12:00:00")
-  const sevenDaysAgo = new Date(today)
-  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7)
 
   const fetchData = () => Promise.all([
     db.goal.findMany({
@@ -102,15 +100,11 @@ export default async function DashboardPage() {
       take: 7,
     }),
     getUserStreak(userId, tz),
-    db.task.findMany({
-      where: { userId, completed: false, recurrence: { not: "NONE" }, createdAt: { lte: sevenDaysAgo } },
-      orderBy: { createdAt: "asc" },
-      select: { id: true, title: true, priority: true, createdAt: true, completedSections: true },
-    }),
+    getOpenTasks(userId, todayStr, { tz, orderBy: { createdAt: "asc" } }),
   ])
 
   // Retry once on Neon cold-start errors (DB was paused/sleeping)
-  const [goals, allTasks, recentFocus, streak, staleTasks] = await fetchData().catch(async (err) => {
+  const [goals, allTasks, recentFocus, streak, openTasks] = await fetchData().catch(async (err) => {
     const msg = err instanceof Error ? err.message : ""
     if (msg.includes("Can't reach database") || msg.includes("connect")) {
       await new Promise((r) => setTimeout(r, 2000))
@@ -165,27 +159,12 @@ export default async function DashboardPage() {
 
   const quote = getDailyQuote()
 
-  // Compute daysAvoided from last completion date, filter to tasks not done in 7+ days
-  const procrastinatedTasks = staleTasks
-    .map((t) => {
-      let lastDone = t.createdAt
-      try {
-        const dates = JSON.parse(t.completedSections) as string[]
-        if (Array.isArray(dates) && dates.length > 0) {
-          const latest = [...dates].sort().at(-1)!
-          lastDone = new Date(latest + "T00:00:00")
-        }
-      } catch { /* empty */ }
-      return {
-        id: t.id,
-        title: t.title,
-        priority: t.priority,
-        daysAvoided: Math.floor((today.getTime() - new Date(lastDone).getTime()) / 86400000),
-      }
-    })
-    .filter((t) => t.daysAvoided >= 7)
+  // Radar: every overdue one-time task, plus repeating tasks not done in 7+ days
+  const procrastinatedTasks = openTasks
+    .map((t) => ({ ...t, daysAvoided: daysNeglected(t, todayStr, tz) }))
+    .filter((t) => t.daysAvoided >= (t.recurrence === "NONE" ? 1 : 7))
     .sort((a, b) => b.daysAvoided - a.daysAvoided)
-    .slice(0, 5)
+    .map(({ id, title, priority, daysAvoided }) => ({ id, title, priority, daysAvoided }))
 
   return (
     <DashboardClient

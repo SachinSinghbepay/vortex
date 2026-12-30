@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server"
+import { cookies } from "next/headers"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { db } from "@/lib/db"
+import { getOpenTasks } from "@/lib/queries"
+import { dateStrInTz } from "@/lib/task-status"
 import { getGeminiModel } from "@/lib/gemini"
 
 export async function GET() {
@@ -11,17 +14,18 @@ export async function GET() {
   const weekAgo = new Date()
   weekAgo.setDate(weekAgo.getDate() - 7)
 
-  const [completed, pending, goals] = await Promise.all([
+  const tz = (await cookies()).get("tz")?.value
+
+  const [completed, openTasks, goals] = await Promise.all([
     db.task.findMany({
       where: { userId: session.user.id, completed: true, updatedAt: { gte: weekAgo } },
       select: { title: true, category: true },
       take: 20,
     }),
-    db.task.findMany({
-      where: { userId: session.user.id, completed: false, createdAt: { lte: weekAgo } },
-      select: { title: true, priority: true },
+    getOpenTasks(session.user.id, dateStrInTz(new Date(), tz), {
+      tz,
+      where: { createdAt: { lte: weekAgo } },
       orderBy: { priority: "desc" },
-      take: 10,
     }),
     db.goal.findMany({
       where: { userId: session.user.id, status: "ACTIVE" },
@@ -29,6 +33,7 @@ export async function GET() {
       take: 6,
     }),
   ])
+  const pending = openTasks.slice(0, 10)
 
   const today = new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })
 
