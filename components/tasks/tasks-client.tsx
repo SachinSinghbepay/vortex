@@ -311,7 +311,11 @@ export function TasksClient({ initialTasks, goals }: Props) {
     }
     const d = t.startDate ? new Date(t.startDate) : t.dueDate ? new Date(t.dueDate) : null
     if (!d) return true
-    return d >= rangeStart && d <= rangeEnd
+    // Unfinished past tasks stay listed under Overdue whenever the range includes today
+    const isOverdue = !t.completed && localDay(new Date(t.dueDate ?? d)) < todayStart
+    if (isOverdue && rangeStart <= todayStart && rangeEnd >= todayStart) return true
+    const lastDay = t.dueDate ? new Date(t.dueDate) : d
+    return d <= rangeEnd && lastDay >= rangeStart
   }
 
   // ── Skip helpers ────────────────────────────────────────────────────────────
@@ -427,7 +431,9 @@ export function TasksClient({ initialTasks, goals }: Props) {
     if (!isRepeating(t.recurrence)) {
       const d = getTaskDate(t)
       if (!d) return ["No Date"]
-      if (d < todayStart) return ["Overdue"]
+      // Overdue counts from the due date; started but not yet due belongs under Today
+      const due = t.dueDate ? localDay(new Date(t.dueDate)) : d
+      if (due < todayStart) return ["Overdue"]
       if (d < todayEnd) return ["Today"]
       if (d < tomorrowEnd) return ["Tomorrow"]
       if (d < thisWeekEnd) return ["This Week"]
@@ -689,7 +695,7 @@ export function TasksClient({ initialTasks, goals }: Props) {
   }
 
   const remainingCount = tasks.filter(
-    (t) => !effectiveCompleted(t) && (t.recurrence === "DAILY" ? isInRange(t) : true)
+    (t) => !effectiveCompleted(t) && (isRepeating(t.recurrence) ? isScheduledToday(t) : isInDateRange(t))
   ).length
 
   // ── Actions ─────────────────────────────────────────────────────────────────
@@ -750,10 +756,17 @@ export function TasksClient({ initialTasks, goals }: Props) {
   }
 
   const handleDelete = async (id: string) => {
+    const removed = tasks.find((t) => t.id === id)
     setTasks((p) => p.filter((t) => t.id !== id))
     setDeleteTarget(null)
-    await fetch(`/api/tasks/${id}`, { method: "DELETE" })
-    toast("Task deleted")
+    try {
+      const res = await fetch(`/api/tasks/${id}`, { method: "DELETE" })
+      if (!res.ok) throw new Error()
+      toast("Task deleted")
+    } catch {
+      if (removed) setTasks((p) => [removed, ...p])
+      toast.error("Couldn't delete the task. Try again.")
+    }
   }
 
   const groupText = (g: string | null) =>

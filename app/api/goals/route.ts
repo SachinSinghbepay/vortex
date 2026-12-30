@@ -35,6 +35,6 @@ export async function POST(req: Request) {
     },
   })
 
-  revalidateTag(`goals-${session.user.id}`, "max")
+  revalidateTag(`goals-${session.user.id}`, { expire: 0 })
   return NextResponse.json(goal, { status: 201 })
 }

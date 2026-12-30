@@ -1,9 +1,12 @@
 "use client"
 
 import { useState } from "react"
+import { useRouter } from "next/navigation"
 import { AlertTriangle, Loader2, Trash2, ChevronDown, ChevronUp, Sparkles } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { toast } from "sonner"
+import { Button } from "@/components/ui/button"
+import { Modal } from "@/components/ui/modal"
 
 interface RadarTask {
   id: string
@@ -24,16 +27,22 @@ const urgencyConfig = (days: number) => {
   return { label: `${days}d`, dot: "bg-amber-400", border: "border-amber-400/20", bg: "bg-amber-400/5" }
 }
 
+const VISIBLE_COUNT = 5
+
 interface Props {
   tasks: RadarTask[]
 }
 
 export function ProcrastinationRadar({ tasks: initialTasks }: Props) {
-  const [tasks, setTasks] = useState(initialTasks)
+  const router = useRouter()
+  const [deletedIds, setDeletedIds] = useState<string[]>([])
+  const [deleteTarget, setDeleteTarget] = useState<RadarTask | null>(null)
+  const [showAll, setShowAll] = useState(false)
   const [expanded, setExpanded] = useState<string | null>(null)
   const [insights, setInsights] = useState<Record<string, AIInsight>>({})
   const [loadingInsight, setLoadingInsight] = useState<string | null>(null)
 
+  const tasks = initialTasks.filter((t) => !deletedIds.includes(t.id))
   if (tasks.length === 0) return null
 
   const handleExpand = async (task: RadarTask) => {
@@ -61,8 +70,18 @@ export function ProcrastinationRadar({ tasks: initialTasks }: Props) {
     }
   }
 
-  const handleDelete = (id: string) => {
-    setTasks((p) => p.filter((t) => t.id !== id))
+  const handleDelete = async (id: string) => {
+    setDeleteTarget(null)
+    setDeletedIds((p) => [...p, id])
+    try {
+      const res = await fetch(`/api/tasks/${id}`, { method: "DELETE" })
+      if (!res.ok) throw new Error()
+      toast("Task deleted")
+      router.refresh() // update the other dashboard numbers
+    } catch {
+      setDeletedIds((p) => p.filter((x) => x !== id))
+      toast.error("Couldn't delete the task. Try again.")
+    }
   }
 
   return (
@@ -71,12 +90,12 @@ export function ProcrastinationRadar({ tasks: initialTasks }: Props) {
         <AlertTriangle className="h-4 w-4 text-amber-400" />
         <h2 className="text-sm font-medium text-white/70">Procrastination Radar</h2>
         <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-400">
-          {tasks.length} task{tasks.length !== 1 ? "s" : ""} avoiding
+          {tasks.length} overdue
         </span>
       </div>
 
       <div className="space-y-2">
-        {tasks.map((task) => {
+        {(showAll ? tasks : tasks.slice(0, VISIBLE_COUNT)).map((task) => {
           const u = urgencyConfig(task.daysAvoided)
           const isExpanded = expanded === task.id
           const insight = insights[task.id]
@@ -113,7 +132,8 @@ export function ProcrastinationRadar({ tasks: initialTasks }: Props) {
                     {isExpanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
                   </button>
                   <button
-                    onClick={() => handleDelete(task.id)}
+                    onClick={() => setDeleteTarget(task)}
+                    title="Delete task"
                     className="rounded-lg p-1.5 text-white/20 transition hover:bg-red-500/10 hover:text-red-400"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -150,6 +170,29 @@ export function ProcrastinationRadar({ tasks: initialTasks }: Props) {
           )
         })}
       </div>
+
+      {tasks.length > VISIBLE_COUNT && (
+        <button
+          onClick={() => setShowAll((v) => !v)}
+          className="mt-2 w-full rounded-lg py-2 text-xs text-white/40 transition hover:bg-white/5 hover:text-white/70"
+        >
+          {showAll ? "Show less" : `Show all ${tasks.length}`}
+        </button>
+      )}
+
+      <Modal open={!!deleteTarget} onClose={() => setDeleteTarget(null)} title="Delete task">
+        {deleteTarget && (
+          <div className="space-y-5">
+            <p className="text-sm text-white/50">
+              Delete <span className="text-white/80">&ldquo;{deleteTarget.title}&rdquo;</span> and its history everywhere? This can&apos;t be undone.
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onClick={() => setDeleteTarget(null)} className="text-white/50">Cancel</Button>
+              <Button onClick={() => handleDelete(deleteTarget.id)} className="bg-red-600 text-white hover:bg-red-500">Delete</Button>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   )
 }

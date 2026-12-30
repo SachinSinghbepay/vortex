@@ -1,6 +1,9 @@
+import { cookies } from "next/headers"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { db } from "@/lib/db"
+import { getOpenTasks } from "@/lib/queries"
+import { dateStrInTz } from "@/lib/task-status"
 import { GoogleGenerativeAI } from "@google/generative-ai"
 
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!)
@@ -12,18 +15,15 @@ export async function POST(req: Request) {
   const { messages } = await req.json()
   if (!messages?.length) return new Response("No messages", { status: 400 })
 
-  const [goals, tasks, focusLogs] = await Promise.all([
+  const tz = (await cookies()).get("tz")?.value
+
+  const [goals, openTasks, focusLogs] = await Promise.all([
     db.goal.findMany({
       where: { userId: session.user.id, status: "ACTIVE" },
       select: { title: true, progress: true, type: true, deadline: true },
       take: 8,
     }),
-    db.task.findMany({
-      where: { userId: session.user.id, completed: false },
-      select: { title: true, priority: true, goalId: true },
-      orderBy: { priority: "desc" },
-      take: 12,
-    }),
+    getOpenTasks(session.user.id, dateStrInTz(new Date(), tz), { tz, orderBy: { priority: "desc" } }),
     db.focusLog.findMany({
       where: { userId: session.user.id },
       select: { energy: true, focus: true, stress: true, duration: true, taskTitle: true },
@@ -31,6 +31,7 @@ export async function POST(req: Request) {
       take: 10,
     }),
   ])
+  const tasks = openTasks.slice(0, 12)
 
   const avg = (arr: number[]) =>
     arr.length ? (arr.reduce((s, v) => s + v, 0) / arr.length).toFixed(1) : "N/A"

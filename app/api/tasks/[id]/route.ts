@@ -51,7 +51,7 @@ export async function PATCH(
 
   await db.task.updateMany({ where: { id, userId: session.user.id }, data: updateData })
 
-  revalidateTag(`tasks-${session.user.id}`, "max")
+  revalidateTag(`tasks-${session.user.id}`, { expire: 0 })
   return NextResponse.json({ ok: true })
 }
 
@@ -65,6 +65,6 @@ export async function DELETE(
   const { id } = await params
   await db.task.deleteMany({ where: { id, userId: session.user.id } })
 
-  revalidateTag(`tasks-${session.user.id}`, "max")
+  revalidateTag(`tasks-${session.user.id}`, { expire: 0 })
   return NextResponse.json({ ok: true })
 }

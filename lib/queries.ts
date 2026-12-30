@@ -1,5 +1,7 @@
 import { unstable_cache } from "next/cache"
+import type { Prisma } from "@prisma/client"
 import { db } from "./db"
+import { isOpenTask } from "./task-status"
 
 const FIVE_MIN = 300
 
@@ -46,15 +48,26 @@ export const getTasks = (userId: string) =>
     { tags: [`tasks-${userId}`], revalidate: FIVE_MIN }
   )()
 
-export const getActiveTasks = (userId: string) =>
+/** Live tasks only: unfinished, and not a repeating task whose schedule is over. Uncached. */
+export async function getOpenTasks(
+  userId: string,
+  todayStr: string,
+  { tz, where, orderBy = { createdAt: "desc" } }: {
+    tz?: string
+    where?: Prisma.TaskWhereInput
+    orderBy?: Prisma.TaskOrderByWithRelationInput | Prisma.TaskOrderByWithRelationInput[]
+  } = {}
+) {
+  const tasks = await db.task.findMany({ where: { ...where, userId, completed: false }, orderBy })
+  return tasks.filter((t) => isOpenTask(t, todayStr, tz))
+}
+
+export const getActiveTasks = (userId: string, todayStr: string, tz?: string) =>
   unstable_cache(
-    () => db.task.findMany({
-      where: { userId, completed: false },
-      select: { id: true, title: true },
-      orderBy: { createdAt: "desc" },
-      take: 20,
-    }),
-    ["active-tasks", userId],
+    async () => (await getOpenTasks(userId, todayStr, { tz }))
+      .slice(0, 20)
+      .map(({ id, title }) => ({ id, title })),
+    ["active-tasks", userId, todayStr, tz ?? ""],
     { tags: [`tasks-${userId}`], revalidate: FIVE_MIN }
   )()
 
